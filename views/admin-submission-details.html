@@ -1177,7 +1177,7 @@
               exp.ctc,
               exp.reasonForLeaving
             ]
-          ).replace('<section class=\"pdf-section\"', '<section class=\"pdf-section pdf-page-break-before\"')}
+          )}
       `;
 
       if (status.toLowerCase() === "verified" || status.toLowerCase() === "rejected") {
@@ -1565,71 +1565,100 @@
         tempContainer.innerHTML = buildPdfTemplate(currentRow || {});
         document.body.appendChild(tempContainer);
 
-        const { jsPDF } = window.jspdf;
-        const doc = new jsPDF("p", "mm", "a4");
+        const exportSheet = tempContainer.querySelector("#pdfExportSheet");
+        if (!exportSheet) {
+          throw new Error("PDF export template not found");
+        }
 
-        const blocks = Array.from(tempContainer.querySelectorAll("[data-pdf-block='1']"));
-        const firstPageBlocks = [];
-        const secondPageBlocks = [];
-        let movedToSecondPage = false;
-
-        blocks.forEach((block) => {
-          if (block.classList.contains("pdf-page-break-before")) {
-            movedToSecondPage = true;
-          }
-          if (movedToSecondPage) {
-            secondPageBlocks.push(block);
-          } else {
-            firstPageBlocks.push(block);
-          }
+        const fullCanvas = await window.html2canvas(exportSheet, {
+          scale: 2,
+          backgroundColor: "#f3f5f9",
+          logging: false,
+          useCORS: true,
+          windowWidth: 794
         });
 
-        const renderBlocksAsCanvas = async (targetBlocks) => {
-          const pageContainer = document.createElement("div");
-          pageContainer.style.width = "794px";
-          pageContainer.style.background = "#f3f5f9";
-          pageContainer.style.padding = "28px";
-          targetBlocks.forEach((b) => pageContainer.appendChild(b.cloneNode(true)));
-          tempContainer.appendChild(pageContainer);
-          const canvas = await window.html2canvas(pageContainer, {
-            scale: 2,
-            backgroundColor: "#f3f5f9",
-            logging: false,
-            useCORS: true,
-            windowWidth: 794
-          });
-          pageContainer.remove();
-          return canvas;
-        };
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF("p", "mm", "a4");
+        const pageWidthMm = 210;
+        const pageHeightMm = 297;
+        const marginMm = 8;
+        const contentWidthMm = pageWidthMm - marginMm * 2;
+        const contentHeightMm = pageHeightMm - marginMm * 2;
+        const mmPerPx = contentWidthMm / fullCanvas.width;
+        const pageHeightPx = contentHeightMm / mmPerPx;
+        const ctx = fullCanvas.getContext("2d", { willReadFrequently: true });
 
-        const drawCanvasToPdf = (canvas, addNewPage) => {
-          if (addNewPage) doc.addPage();
-          const imgData = canvas.toDataURL("image/png");
-          const pageWidth = 210;
-          const pageHeight = 297;
-          const margin = 8;
-          const imgWidth = pageWidth - margin * 2;
-          const imgHeight = (canvas.height * imgWidth) / canvas.width;
-          let heightLeft = imgHeight;
-          let position = margin;
-
-          doc.addImage(imgData, "PNG", margin, position, imgWidth, imgHeight);
-          heightLeft -= (pageHeight - margin * 2);
-
-          while (heightLeft > 0) {
-            doc.addPage();
-            position = margin - (imgHeight - heightLeft);
-            doc.addImage(imgData, "PNG", margin, position, imgWidth, imgHeight);
-            heightLeft -= (pageHeight - margin * 2);
+        const rowLooksWhitespace = (rowY) => {
+          const safeY = Math.max(0, Math.min(fullCanvas.height - 1, rowY));
+          const rowData = ctx.getImageData(0, safeY, fullCanvas.width, 1).data;
+          let darkPixels = 0;
+          const step = Math.max(1, Math.floor(fullCanvas.width / 220));
+          for (let x = 0; x < fullCanvas.width; x += step) {
+            const idx = x * 4;
+            const r = rowData[idx];
+            const g = rowData[idx + 1];
+            const b = rowData[idx + 2];
+            if (r < 242 || g < 242 || b < 242) {
+              darkPixels++;
+              if (darkPixels > 4) return false;
+            }
           }
+          return true;
         };
 
-        const firstCanvas = await renderBlocksAsCanvas(firstPageBlocks);
-        drawCanvasToPdf(firstCanvas, false);
+        const findSafeCut = (startY, defaultEndY) => {
+          if (defaultEndY >= fullCanvas.height) return fullCanvas.height;
 
-        if (secondPageBlocks.length) {
-          const secondCanvas = await renderBlocksAsCanvas(secondPageBlocks);
-          drawCanvasToPdf(secondCanvas, true);
+          const minPageSpan = Math.floor(pageHeightPx * 0.72);
+          const searchUpPx = Math.floor(pageHeightPx * 0.14);
+          const lowerBound = Math.max(startY + minPageSpan, defaultEndY - searchUpPx);
+
+          for (let y = defaultEndY; y >= lowerBound; y -= 1) {
+            if (rowLooksWhitespace(y)) return y;
+          }
+
+          return defaultEndY;
+        };
+
+        let offsetY = 0;
+        let isFirstPage = true;
+        while (offsetY < fullCanvas.height - 1) {
+          const proposedEnd = Math.min(fullCanvas.height, Math.floor(offsetY + pageHeightPx));
+          const cutY = findSafeCut(offsetY, proposedEnd);
+          const sliceHeightPx = Math.max(1, cutY - offsetY);
+          const sliceHeightMm = sliceHeightPx * mmPerPx;
+
+          const pageSliceCanvas = document.createElement("canvas");
+          pageSliceCanvas.width = fullCanvas.width;
+          pageSliceCanvas.height = sliceHeightPx;
+          const pageSliceCtx = pageSliceCanvas.getContext("2d");
+          pageSliceCtx.drawImage(
+            fullCanvas,
+            0,
+            offsetY,
+            fullCanvas.width,
+            sliceHeightPx,
+            0,
+            0,
+            fullCanvas.width,
+            sliceHeightPx
+          );
+
+          if (!isFirstPage) doc.addPage();
+          doc.addImage(
+            pageSliceCanvas,
+            "PNG",
+            marginMm,
+            marginMm,
+            contentWidthMm,
+            sliceHeightMm,
+            undefined,
+            "FAST"
+          );
+
+          offsetY = cutY;
+          isFirstPage = false;
         }
 
         doc.save(filename);
