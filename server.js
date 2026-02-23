@@ -1,9 +1,7 @@
 const path = require("path");
 const crypto = require("crypto");
-const fs = require("fs");
 const express = require("express");
 const cors = require("cors");
-const nodemailer = require("nodemailer");
 const { Pool } = require("pg");
 require("dotenv").config();
 
@@ -16,20 +14,6 @@ const ADMIN_SESSION_SECRET =
   process.env.ADMIN_SESSION_SECRET || "replace-this-secret-in-production";
 const SESSION_COOKIE_NAME = "admin_session";
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
-const SMTP_HOST = (process.env.SMTP_HOST || "").trim();
-const SMTP_PORT = Number(process.env.SMTP_PORT) || 587;
-const SMTP_SECURE =
-  String(process.env.SMTP_SECURE || "false").toLowerCase() === "true";
-const SMTP_USER = (process.env.SMTP_USER || "").trim();
-const SMTP_PASS = process.env.SMTP_PASS || "";
-const SMTP_FROM_NAME = (process.env.SMTP_FROM_NAME || "HR Team").trim();
-const SMTP_FROM_EMAIL = (process.env.SMTP_FROM_EMAIL || SMTP_USER).trim();
-const COMPANY_LOGO_PATH = path.join(__dirname, "logo.png");
-const COMPANY_LOGO_CID = "company-logo";
-const hasCompanyLogo = fs.existsSync(COMPANY_LOGO_PATH);
-const mailerEnabled = Boolean(
-  SMTP_HOST && SMTP_PORT && SMTP_USER && SMTP_PASS && SMTP_FROM_EMAIL
-);
 
 const hasDatabaseUrl = Boolean(process.env.DATABASE_URL);
 const hasDiscreteConfig = Boolean(
@@ -63,235 +47,37 @@ const poolConfig = hasDatabaseUrl
     };
 
 const pool = new Pool(poolConfig);
-const mailTransporter = mailerEnabled
-  ? nodemailer.createTransport({
-      host: SMTP_HOST,
-      port: SMTP_PORT,
-      secure: SMTP_SECURE,
-      auth: {
-        user: SMTP_USER,
-        pass: SMTP_PASS,
-      },
-      connectionTimeout: 15000,
-      greetingTimeout: 15000,
-      socketTimeout: 20000,
-      tls: {
-        servername: SMTP_HOST,
-        rejectUnauthorized: false,
-      },
-    })
-  : null;
-
-if (mailerEnabled && mailTransporter) {
-  mailTransporter
-    .verify()
-    .then(() => {
-      console.log("SMTP ready");
-    })
-    .catch((err) => {
-      console.error("SMTP verify failed:", {
-        message: err.message,
-        code: err.code,
-        command: err.command,
-        response: err.response,
-      });
-    });
-} else {
-  console.warn(
-    "SMTP disabled: missing one or more SMTP_* environment variables."
-  );
-}
 
 app.use(cors());
 app.use(express.json({ limit: "2mb" }));
 app.use(express.urlencoded({ extended: true }));
 
-function escapeHtml(value) {
-  return String(value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function buildEmployeeNotificationHtml({ title, fullName, message, highlights = [] }) {
-  const safeTitle = escapeHtml(title);
-  const safeName = escapeHtml(fullName || "Employee");
-  const safeMessage = escapeHtml(message);
-  const highlightsHtml = highlights
-    .map(
-      (item) => `
-        <tr>
-          <td style="padding:10px 12px;border:1px solid #e5e7eb;background:#f9fafb;font-weight:600;color:#111827;">${escapeHtml(
-            item.label
-          )}</td>
-          <td style="padding:10px 12px;border:1px solid #e5e7eb;color:#1f2937;">${escapeHtml(
-            item.value || "N/A"
-          )}</td>
-        </tr>
-      `
-    )
-    .join("");
-
-  return `
-    <div style="margin:0;padding:24px;background:#f3f4f6;font-family:Arial,Helvetica,sans-serif;color:#111827;">
-      <div style="max-width:640px;margin:0 auto 14px auto;text-align:center;">
-        <img src="cid:${COMPANY_LOGO_CID}" alt="Company Logo" style="max-width:220px;height:auto;display:inline-block;" />
-      </div>
-      <div style="max-width:640px;margin:0 auto;background:#ffffff;border:1px solid #e5e7eb;border-radius:12px;overflow:hidden;">
-        <div style="padding:18px 24px;background:#1f3b8a;color:#ffffff;">
-          <h2 style="margin:0;font-size:20px;line-height:1.3;">${safeTitle}</h2>
-        </div>
-        <div style="padding:24px;">
-          <p style="margin:0 0 14px;font-size:15px;">Dear ${safeName},</p>
-          <p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#374151;">${safeMessage}</p>
-          <table style="width:100%;border-collapse:collapse;border-spacing:0;margin:0 0 18px;">
-            <tbody>
-              ${highlightsHtml}
-            </tbody>
-          </table>
-          <p style="margin:0;font-size:14px;color:#4b5563;">If you need help, please contact the HR team.</p>
-        </div>
-        <div style="padding:14px 24px;background:#f9fafb;border-top:1px solid #e5e7eb;font-size:12px;color:#6b7280;">
-          This is an automated message from HRMS. Please do not reply to this email.
-        </div>
-      </div>
-    </div>
-  `;
-}
-
-async function sendEmployeeNotificationEmail({ to, subject, html }) {
-  if (!to || !mailerEnabled || !mailTransporter) return false;
-  try {
-    await mailTransporter.sendMail({
-      from: `"${SMTP_FROM_NAME}" <${SMTP_FROM_EMAIL}>`,
-      to,
-      subject,
-      html,
-      attachments: hasCompanyLogo
-        ? [
-            {
-              filename: "logo.png",
-              path: COMPANY_LOGO_PATH,
-              cid: COMPANY_LOGO_CID,
-            },
-          ]
-        : [],
-    });
-    return true;
-  } catch (error) {
-    console.error("Email send failed:", {
-      message: error.message,
-      code: error.code,
-      responseCode: error.responseCode,
-      response: error.response,
-      command: error.command,
-    });
-    return false;
-  }
-}
-
 async function sendSubmissionNotificationEmail({
   personalEmail,
-  fullName,
-  employeeId,
-  submissionId,
-  createdAt,
 }) {
-  return sendEmployeeNotificationEmail({
-    to: personalEmail,
-    subject: "Migration Application Received",
-    html: buildEmployeeNotificationHtml({
-      title: "Application Received",
-      fullName,
-      message:
-        "Your Migration application has been received successfully and is now under review.",
-      highlights: [
-        { label: "Submission ID", value: submissionId },
-        { label: "Employee ID", value: employeeId },
-        { label: "Submitted At", value: createdAt },
-        { label: "Current Status", value: "Pending Review" },
-      ],
-    }),
-  });
+  if (!personalEmail) return false;
+  return false;
 }
 
 async function sendApprovedNotificationEmail({
   personalEmail,
-  fullName,
-  employeeId,
-  reviewerName,
-  reviewedAt,
 }) {
-  return sendEmployeeNotificationEmail({
-    to: personalEmail,
-    subject: "Migration Application Approved ",
-    html: buildEmployeeNotificationHtml({
-      title: "Application Approved",
-      fullName,
-      message:
-        "Your Migration application has been approved after review.",
-      highlights: [
-        { label: "Employee ID", value: employeeId },
-        { label: "Final Status", value: "Verified" },
-        { label: "Reviewed By", value: reviewerName },
-        { label: "Reviewed At", value: reviewedAt },
-      ],
-    }),
-  });
+  if (!personalEmail) return false;
+  return false;
 }
 
 async function sendRejectedNotificationEmail({
   personalEmail,
-  fullName,
-  employeeId,
-  reviewerName,
-  reviewedAt,
-  rejectionReason,
 }) {
-  return sendEmployeeNotificationEmail({
-    to: personalEmail,
-    subject: "Migration Application Rejected",
-    html: buildEmployeeNotificationHtml({
-      title: "Application Rejected",
-      fullName,
-      message:
-        "Your Migration application has been reviewed and marked as rejected. Please review the details below and contact HR.",
-      highlights: [
-        { label: "Employee ID", value: employeeId },
-        { label: "Final Status", value: "Rejected" },
-        { label: "Reviewed By", value: reviewerName },
-        { label: "Reviewed At", value: reviewedAt },
-        { label: "Reason", value: rejectionReason },
-      ],
-    }),
-  });
+  if (!personalEmail) return false;
+  return false;
 }
 
 async function sendRevertedNotificationEmail({
   personalEmail,
-  fullName,
-  employeeId,
-  reviewerName,
-  rejectionReason,
 }) {
-  return sendEmployeeNotificationEmail({
-    to: personalEmail,
-    subject: "Application Reverted to Rejected",
-    html: buildEmployeeNotificationHtml({
-      title: "Application Reverted to Rejected",
-      fullName,
-      message:
-        "Your previously verified record has been reviewed again and it's been marked as rejected.",
-      highlights: [
-        { label: "Employee ID", value: employeeId },
-        { label: "Final Status", value: "Rejected" },
-        { label: "Reviewed By", value: reviewerName },
-        { label: "Reason", value: rejectionReason },
-      ],
-    }),
-  });
+  if (!personalEmail) return false;
+  return false;
 }
 
 function parseCookies(req) {
