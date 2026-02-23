@@ -16,13 +16,14 @@ const ADMIN_SESSION_SECRET =
   process.env.ADMIN_SESSION_SECRET || "replace-this-secret-in-production";
 const SESSION_COOKIE_NAME = "admin_session";
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
-const SMTP_HOST = process.env.SMTP_HOST || "";
+const SMTP_HOST = (process.env.SMTP_HOST || "").trim();
 const SMTP_PORT = Number(process.env.SMTP_PORT) || 587;
-const SMTP_SECURE = process.env.SMTP_SECURE === "true";
-const SMTP_USER = process.env.SMTP_USER || "";
+const SMTP_SECURE =
+  String(process.env.SMTP_SECURE || "false").toLowerCase() === "true";
+const SMTP_USER = (process.env.SMTP_USER || "").trim();
 const SMTP_PASS = process.env.SMTP_PASS || "";
-const SMTP_FROM_NAME = process.env.SMTP_FROM_NAME || "HR Team";
-const SMTP_FROM_EMAIL = process.env.SMTP_FROM_EMAIL || SMTP_USER;
+const SMTP_FROM_NAME = (process.env.SMTP_FROM_NAME || "HR Team").trim();
+const SMTP_FROM_EMAIL = (process.env.SMTP_FROM_EMAIL || SMTP_USER).trim();
 const COMPANY_LOGO_PATH = path.join(__dirname, "logo.png");
 const COMPANY_LOGO_CID = "company-logo";
 const hasCompanyLogo = fs.existsSync(COMPANY_LOGO_PATH);
@@ -71,8 +72,35 @@ const mailTransporter = mailerEnabled
         user: SMTP_USER,
         pass: SMTP_PASS,
       },
+      connectionTimeout: 15000,
+      greetingTimeout: 15000,
+      socketTimeout: 20000,
+      tls: {
+        servername: SMTP_HOST,
+        rejectUnauthorized: false,
+      },
     })
   : null;
+
+if (mailerEnabled && mailTransporter) {
+  mailTransporter
+    .verify()
+    .then(() => {
+      console.log("SMTP ready");
+    })
+    .catch((err) => {
+      console.error("SMTP verify failed:", {
+        message: err.message,
+        code: err.code,
+        command: err.command,
+        response: err.response,
+      });
+    });
+} else {
+  console.warn(
+    "SMTP disabled: missing one or more SMTP_* environment variables."
+  );
+}
 
 app.use(cors());
 app.use(express.json({ limit: "2mb" }));
@@ -153,7 +181,13 @@ async function sendEmployeeNotificationEmail({ to, subject, html }) {
     });
     return true;
   } catch (error) {
-    console.error("Email send failed:", error.message);
+    console.error("Email send failed:", {
+      message: error.message,
+      code: error.code,
+      responseCode: error.responseCode,
+      response: error.response,
+      command: error.command,
+    });
     return false;
   }
 }
