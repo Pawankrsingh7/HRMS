@@ -1,0 +1,40 @@
+ CREATE TABLE IF NOT EXISTS onboarding_submissions (
+      id BIGSERIAL PRIMARY KEY,
+      full_name TEXT,
+      employee_id TEXT,
+      contact_number TEXT,
+      personal_email TEXT,
+      company_email TEXT,
+      aadhar_number TEXT,
+      status TEXT NOT NULL DEFAULT 'Pending',
+      reviewer_name TEXT,
+      reviewed_at TIMESTAMPTZ,
+      rejection_reason TEXT,
+      has_experience BOOLEAN DEFAULT FALSE,
+      files_count INTEGER DEFAULT 0,
+      payload JSONB NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+CREATE TABLE IF NOT EXISTS verified_employees (
+    id BIGSERIAL PRIMARY KEY,
+    submission_id BIGINT UNIQUE REFERENCES onboarding_submissions(id) ON DELETE CASCADE,
+    employee_id TEXT,
+    full_name TEXT,
+    personal_email TEXT,
+    payload JSONB NOT NULL,
+    reviewer_name TEXT NOT NULL,
+    reviewed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+)
+
+CREATE TABLE IF NOT EXISTS rejected_employees (
+    id BIGSERIAL PRIMARY KEY,
+    submission_id BIGINT UNIQUE REFERENCES onboarding_submissions(id) ON DELETE CASCADE,
+    employee_id TEXT,
+    full_name TEXT,
+    personal_email TEXT,
+    payload JSONB NOT NULL,
+    reviewer_name TEXT NOT NULL,
+    reviewed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    rejection_reason TEXT NOT NULL
+)

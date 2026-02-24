@@ -1,0 +1,61 @@
+HRM-POLOSOFT LOCAL DEPLOYMENT REQUIREMENTS
+=========================================
+
+1) OPERATING SYSTEM
+- Windows 10/11, Ubuntu 20.04+, or macOS 12+
+
+2) RUNTIME REQUIREMENTS
+- Node.js >= 18.x (recommended: Node.js 20 LTS)
+- npm (comes with Node.js)
+- Git (optional but recommended)
+
+3) DATABASE REQUIREMENTS
+- PostgreSQL database (local PostgreSQL or hosted PostgreSQL)
+- One of these DB configuration methods is required:
+  A) DATABASE_URL (recommended)
+  B) PGHOST + PGPORT + PGDATABASE + PGUSER + PGPASSWORD
+- If SSL is required by DB, set PGSSL=true
+
+4) PROJECT NPM DEPENDENCIES
+Production dependencies:
+- cors ^2.8.5
+- dotenv ^16.4.5
+- express ^4.21.2
+- pg ^8.13.1
+
+Development dependency:
+- nodemon ^3.1.7
+
+5) REQUIRED FILES/FOLDERS
+- server.js
+- package.json
+- package-lock.json
+- .env (local env values)
+- index.html
+- script.js
+- style.css
+- views/ folder
+
+6) NETWORK / PORT
+- App default port: 10001 (from server.js)
+- Can be overridden using PORT in .env
+- Ensure firewall allows configured port for local network access
+
+7) REQUIRED ENVIRONMENT VARIABLES (MINIMUM)
+- NODE_ENV=production (or development)
+- PORT=10001 (or desired local port)
+- DATABASE_URL=postgresql://...  (or use PGHOST/PGPORT/PGDATABASE/PGUSER/PGPASSWORD)
+
+8) OPTIONAL VARIABLES
+- PGSSL=true  (if SSL needed by database)
+- ADMIN_USERNAME (default: admin)
+- ADMIN_PASSWORD (default: admin@108)
+- ADMIN_SESSION_SECRET (recommended to set custom strong value)
+
+9) INSTALL COMMAND
+- npm install
+
+10) RUN COMMAND
+- npm start
+
+
